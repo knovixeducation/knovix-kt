@@ -926,6 +926,24 @@ notify pgrst, 'reload schema';`;
     }
 
     /**
+     * Deletes a student lead row from Supabase.
+     */
+    async function dbDeleteLead(id) {
+      if (!isCloudEnabled || !sb) return false;
+      try {
+        const { error } = await sb.from('kt_leads').delete().eq('id', id);
+        if (error) {
+          handleDbError('Could not delete lead from cloud', error);
+          return false;
+        }
+        return true;
+      } catch (err) {
+        handleDbError('Cloud error while deleting lead', err);
+        return false;
+      }
+    }
+
+    /**
      * Saves or updates a single student lead record in Supabase.
      */
     async function dbUpsertLead(lead) {
@@ -1810,6 +1828,7 @@ notify pgrst, 'reload schema';`;
 
     function closeDrawer() {
       openLeadId = null;
+      confirmDeleteLeadId = null;
       document.getElementById('drawer-backdrop').classList.add('hidden');
       if (currentUser) {
         renderNav();
@@ -1829,6 +1848,30 @@ notify pgrst, 'reload schema';`;
       await dbUpsertLead(lead);
       showToast(`Lead reassigned to ${newStaff}.`, 'info');
       renderDrawer();
+    }
+
+    let confirmDeleteLeadId = null;
+
+    function requestDeleteLead(id) {
+      confirmDeleteLeadId = id;
+      renderDrawer();
+    }
+
+    function cancelDeleteLead() {
+      confirmDeleteLeadId = null;
+      renderDrawer();
+    }
+
+    async function confirmDeleteLead(id) {
+      const lead = state.leads.find(l => l.id === id);
+      if (!lead) return;
+      if (isCloudEnabled && sb) {
+        const ok = await dbDeleteLead(id);
+        if (!ok) return;
+      }
+      state.leads = state.leads.filter(l => l.id !== id);
+      closeDrawer();
+      showToast(`Deleted ${lead.name} permanently.`, 'info');
     }
 
     function renderDrawer() {
@@ -1875,12 +1918,23 @@ notify pgrst, 'reload schema';`;
               <div><span class="text-slate-400 block">Email</span><span class="font-semibold text-knovix-navy truncate block">${esc(lead.email || '—')}</span></div>
             </div>
             ${isAdmin ? `
-              <div class="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-slate-500">Reassign Lead (Admin):</span>
-                <select onchange="reassignLeadStaff('${esc(lead.id)}', this.value)" class="px-3 py-1 rounded-lg border border-slate-200 bg-white text-xs font-bold text-knovix-navy">
-                  ${state.users.map(u => `<option value="${esc(u.name)}" ${lead.assignedTo===u.name?'selected':''}>${esc(u.name)}</option>`).join('')}
-                  <option value="Unassigned" ${!lead.assignedTo || lead.assignedTo==='Unassigned'?'selected':''}>Unassigned</option>
-                </select>
+              <div class="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold text-slate-500">Reassign Lead (Admin):</span>
+                  <select onchange="reassignLeadStaff('${esc(lead.id)}', this.value)" class="px-3 py-1 rounded-lg border border-slate-200 bg-white text-xs font-bold text-knovix-navy">
+                    ${state.users.map(u => `<option value="${esc(u.name)}" ${lead.assignedTo===u.name?'selected':''}>${esc(u.name)}</option>`).join('')}
+                    <option value="Unassigned" ${!lead.assignedTo || lead.assignedTo==='Unassigned'?'selected':''}>Unassigned</option>
+                  </select>
+                </div>
+                ${confirmDeleteLeadId === lead.id ? `
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[11px] font-bold text-red-700">Delete permanently?</span>
+                    <button type="button" onclick="confirmDeleteLead('${esc(lead.id)}')" class="px-3 py-1 rounded-full bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold transition">Yes, Delete</button>
+                    <button type="button" onclick="cancelDeleteLead()" class="px-2.5 py-1 rounded-full border border-slate-200 bg-white text-[11px] font-semibold text-slate-600">Cancel</button>
+                  </div>
+                ` : `
+                  <button type="button" onclick="requestDeleteLead('${esc(lead.id)}')" class="px-3 py-1 rounded-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold transition">Delete Student</button>
+                `}
               </div>
             ` : ''}
           </div>
